@@ -171,6 +171,9 @@ Keep new and reworked pages consistent with these principles.
 - Docker multi-stage build (`Dockerfile`): builds the app, installs server deps, runs `node server.js` on `SERVER_PORT`
   (default 5000). Files mounted at `/app/public` are served under `/files`.
 - Releases: pushing a `vX.Y.Z` tag publishes the image to GHCR (`release.yml`). CodeQL and Dependabot run on a schedule.
+- Dependabot PRs are approved and set to auto-merge (squash) by `dependabot-auto-merge.yml` when Build & Test is requested
+  for them, so they merge once the required checks pass. It triggers on `workflow_run`, so it runs from the copy on `main`
+  and isn't listed as a check on PRs; renaming the Build & Test workflow means updating its trigger.
 
 ## Gotchas
 
