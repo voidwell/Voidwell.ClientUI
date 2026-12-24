@@ -24,7 +24,7 @@ export class DeadlockHeroBuildsComponent {
     private readonly repository = inject(HeroAnalyticsRepository);
     private readonly hero = inject(DeadlockHeroContext);
 
-    /** The build is worked out from every game, so it covers a shorter period than the other figures when the filter is longer. */
+    /** The API caps the build at 60 days, so it covers a shorter period than the other figures when the filter is longer. */
     readonly itemBuild = deadlockResource(
         (query, id: number) => this.repository.getItemBuild(id, { ...query, days: query.days === undefined ? undefined : Math.min(query.days, ITEM_BUILD_MAX_DAYS) }),
         () => this.hero.heroId());

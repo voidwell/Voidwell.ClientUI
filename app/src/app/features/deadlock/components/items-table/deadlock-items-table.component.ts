@@ -31,7 +31,7 @@ export class DeadlockItemsTableComponent {
     readonly search = signal('');
     readonly sort = signal<Sort>({ active: 'games', direction: 'desc' });
     readonly page = signal(0);
-    readonly expanded = signal<ReadonlySet<number>>(new Set());
+    readonly expanded = signal<ReadonlySet<string>>(new Set());
 
     readonly formatPoints = formatPoints;
     readonly formatPercent = formatPercent;
@@ -74,7 +74,7 @@ export class DeadlockItemsTableComponent {
         this.page.set(0);
     }
 
-    toggle(id: number): void {
+    toggle(id: string): void {
         this.expanded.update(open => {
             const next = new Set(open);
             if (!next.delete(id)) {

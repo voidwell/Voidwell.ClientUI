@@ -1,4 +1,5 @@
-// Contracts of Voidwell.Deadlock. Rates are fractions from 0 to 1.
+// Contracts of Voidwell.Deadlock. Rates are fractions from 0 to 1. Ids the API stores as 64-bit integers (items, abilities,
+// community builds) arrive as strings, so they keep their precision.
 
 export type DeadlockMode = 'ranked' | 'unranked' | 'all';
 export type ItemSlot = 'weapon' | 'spirit' | 'vitality';
@@ -153,7 +154,7 @@ export interface ItemTimingPoint {
 }
 
 export interface ItemSummary {
-    itemId: number;
+    itemId: string;
     name: string | null;
     imageUrl: string | null;
     slotType: string | null;
@@ -204,7 +205,7 @@ export interface HeroBuildShapesResponse {
 }
 
 export interface AbilitySummary {
-    abilityId: number;
+    abilityId: string;
     name: string | null;
     imageUrl: string | null;
     games: number;
@@ -218,7 +219,7 @@ export interface AbilitySummary {
 }
 
 export interface AbilityPickOption {
-    abilityId: number;
+    abilityId: string;
     name: string | null;
     games: number;
     share: number;
@@ -235,13 +236,13 @@ export interface HeroAbilityOrderResponse {
     hero: HeroContext;
     abilities: AbilitySummary[];
     picks: AbilityPickPoint[];
-    suggestedOrder: number[];
+    suggestedOrder: string[];
 }
 
 /** One item of a suggested build, in buying order. */
 export interface ItemBuildStep {
     order: number;
-    itemId: number;
+    itemId: string;
     name: string | null;
     imageUrl: string | null;
     slot: string | null;
@@ -276,7 +277,7 @@ export interface HeroItemBuildResponse {
 }
 
 export interface CommunityBuildPoint {
-    buildId: number;
+    buildId: string;
     games: number;
     share: number;
     wins: number;
