@@ -25,7 +25,7 @@
     "@angular/material-moment-adapter": "^22.3.4",
     "@angular/platform-browser": "^22.3.4",
     "@angular/router": "^22.3.4",
-    "@bluehalo/ngx-leaflet": "^22.0.0",
+    "@bluehalo/ngx-leaflet": "^22.1.0",
     "@mat-datetimepicker/core": "^17.1.0",
     "@mat-datetimepicker/moment": "^17.1.0",
     "@mdi/font": "^7.4.47",
