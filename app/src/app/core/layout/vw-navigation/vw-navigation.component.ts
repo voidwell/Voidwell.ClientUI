@@ -1,9 +1,11 @@
-﻿import { ChangeDetectorRef, Component, OnDestroy, NgZone, inject } from '@angular/core';
+﻿import { ChangeDetectorRef, Component, OnDestroy, NgZone, effect, inject } from '@angular/core';
 import { Router, RouterLinkActive, RouterLink } from '@angular/router';
 import { MediaMatcher } from '@angular/cdk/layout';
 import { MatTreeNestedDataSource, MatTree, MatTreeNodeDef, MatTreeNodeToggle, MatNestedTreeNode, MatTreeNodeOutlet } from '@angular/material/tree';
 import { NestedTreeControl } from '@angular/cdk/tree';
-import { BehaviorSubject, Subscription } from 'rxjs';
+import { Subscription } from 'rxjs';
+import { Store } from '@ngrx/store';
+import { AppState, selectAuthState } from '../../store/app.states';
 import { NavMenuService } from '../nav-menu.service';
 import { MatSidenavContainer, MatSidenav, MatSidenavContent } from '@angular/material/sidenav';
 import { NgClass, NgTemplateOutlet } from '@angular/common';
@@ -20,6 +22,15 @@ export class NavNode {
     children: NavNode[];
     /** Show the PlanetSide platform picker above the children. */
     platformPicker?: boolean;
+    /** Only shown to users with one of these roles. The route itself stays open to anyone who knows the URL. */
+    roles?: string[];
+}
+
+/** The nodes the user may see: those without roles, and those with one of the user's roles. */
+export function visibleNavNodes(nodes: NavNode[], userRoles: readonly string[]): NavNode[] {
+    return nodes
+        .filter(node => !node.roles || node.roles.some(role => userRoles.includes(role)))
+        .map(node => ({ ...node, children: visibleNavNodes(node.children, userRoles) }));
 }
 
 const NAV_DATA: NavNode[] = [
@@ -114,6 +125,7 @@ const NAV_DATA: NavNode[] = [
         url: '/deadlock',
         icon: 'mdi-gamepad-variant',
         exact: false,
+        roles: ['Administrator'],
         children: [
             { name: 'Overview', url: '/deadlock/overview', icon: null, exact: false, children: [] },
             { name: 'Heroes', url: '/deadlock/heroes', icon: null, exact: false, children: [] },
@@ -134,6 +146,7 @@ export class VWNavigationComponent implements OnDestroy {
     zone = inject(NgZone);
     router = inject(Router);
     private cdr = inject(ChangeDetectorRef);
+    private authState = inject<Store<AppState>>(Store).selectSignal(selectAuthState);
 
     public sidenavState: boolean;
     public mobileQuery: MediaQueryList;
@@ -147,8 +160,6 @@ export class VWNavigationComponent implements OnDestroy {
     constructor() {
         const media = inject(MediaMatcher);
 
-        const database = new NavDatabase();
-
         this.navMenuService.onToggle.subscribe(state => {
             this.sidenavState = state;
             this.cdr.markForCheck();
@@ -157,8 +168,9 @@ export class VWNavigationComponent implements OnDestroy {
         this.nestedTreeControl = new NestedTreeControl<NavNode>(this._getChildren);
         this.nestedDataSource = new MatTreeNestedDataSource();
 
-        database.dataChange.subscribe(data => {
-            this.nestedDataSource.data = data;
+        // The menu follows the signed-in user's roles, so it changes when they sign in or out.
+        effect(() => {
+            this.nestedDataSource.data = visibleNavNodes(NAV_DATA, this.authState().userRoles ?? []);
             this.cdr.markForCheck();
         });
 
@@ -183,7 +195,7 @@ export class VWNavigationComponent implements OnDestroy {
         }
 
         this.routerSub = this.router.events.subscribe((result) => {
-            const activeParentNode = NAV_DATA.find(node => (node.exact && this.router.url === node.url) || (!node.exact && this.router.url.startsWith(node.url)));
+            const activeParentNode = this.nestedDataSource.data.find(node => (node.exact && this.router.url === node.url) || (!node.exact && this.router.url.startsWith(node.url)));
             if (activeParentNode && activeParentNode.children.length > 0) {
                 this.nestedTreeControl.expandDescendants(activeParentNode);
             }
@@ -202,20 +214,5 @@ export class VWNavigationComponent implements OnDestroy {
     ngOnDestroy(): void {
         this.mobileQuery.removeListener(this.mobileQueryListener);
         this.routerSub.unsubscribe();
-    }
-}
-
-export class NavDatabase {
-    dataChange = new BehaviorSubject<NavNode[]>([]);
-
-    get data(): NavNode[] { return this.dataChange.value; }
-
-    constructor() {
-        this.initialize();
-    }
-
-    initialize() {
-        const data = NAV_DATA.slice();
-        this.dataChange.next(data);
     }
 }
