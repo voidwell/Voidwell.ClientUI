@@ -7,6 +7,7 @@ import { VoidwellAuthService } from '../../auth/voidwell-auth.service';
 import { reducers } from '../../store/app.states';
 import { DEADLOCK_API_URL } from '../api-routes';
 import { DeadlockQuery, queryParams } from './deadlock-query';
+import { DeadlockRollupRepository, DeadlockServicesRepository, DeadlockStoreRepository } from './deadlock-admin.repository';
 import { DeadlockHeroRepository, DeadlockPatchRepository, DeadlockRankRepository } from './deadlock-reference.repository';
 import { HeroAnalyticsRepository } from './hero-analytics.repository';
 import { ItemAnalyticsRepository } from './item-analytics.repository';
@@ -84,6 +85,24 @@ describe('Voidwell.Deadlock repositories (deadlock/*)', () => {
         it(c.name, () => {
             c.call().subscribe();
             http.expectOne(r => r.method === 'GET' && r.urlWithParams === c.url).flush(null);
+        });
+    }
+
+    const adminCases: { name: string; call: () => Observable<unknown>; method: string; url: string }[] = [
+        { name: 'DeadlockServicesRepository.getStatuses', call: () => inject(DeadlockServicesRepository).getStatuses(), method: 'GET', url: deadlock('services/status') },
+        { name: 'DeadlockServicesRepository.getStatus', call: () => inject(DeadlockServicesRepository).getStatus('MatchUpdater'), method: 'GET', url: deadlock('services/MatchUpdater/status') },
+        { name: 'DeadlockServicesRepository.enable', call: () => inject(DeadlockServicesRepository).enable('MatchUpdater'), method: 'POST', url: deadlock('services/MatchUpdater/enable') },
+        { name: 'DeadlockServicesRepository.disable', call: () => inject(DeadlockServicesRepository).disable('MatchUpdater'), method: 'POST', url: deadlock('services/MatchUpdater/disable') },
+        { name: 'DeadlockStoreRepository.getUpdateLog', call: () => inject(DeadlockStoreRepository).getUpdateLog(), method: 'GET', url: deadlock('store/updatelog') },
+        { name: 'DeadlockStoreRepository.forceUpdate', call: () => inject(DeadlockStoreRepository).forceUpdate('HeroStore'), method: 'POST', url: deadlock('store/update/HeroStore') },
+        { name: 'DeadlockRollupRepository.rebuild', call: () => inject(DeadlockRollupRepository).rebuild('2026-12-01', '2026-12-24'), method: 'POST', url: deadlock('rollups/rebuild?from=2026-12-01&to=2026-12-24') },
+        { name: 'DeadlockRollupRepository.rebuild without dates', call: () => inject(DeadlockRollupRepository).rebuild(null, null), method: 'POST', url: deadlock('rollups/rebuild') }
+    ];
+
+    for (const c of adminCases) {
+        it(c.name, () => {
+            c.call().subscribe();
+            http.expectOne(r => r.method === c.method && r.urlWithParams === c.url).flush(null);
         });
     }
 

@@ -1,0 +1,29 @@
+<mat-card class="stat-card mb-4">
+  <ul class="services">
+    @for (service of services(); track service.name) {
+      <li>
+        <div class="service">
+          <div class="label">
+            <span class="name">{{ service.name }}</span>
+            @if (service.isLocked) {
+              <span class="stat-pill lock" [attr.id]="lockId(service)" [title]="lockTitle(service)">Set by {{ service.lockedBy ?? 'configuration' }}</span>
+            }
+          </div>
+          @if (service.details) {
+            <button type="button" class="stat-ghost" [attr.aria-expanded]="open().has(service.name)" (click)="toggleDetails(service)">Details</button>
+          }
+          <mat-slide-toggle
+            [checked]="service.isEnabled"
+            [disabled]="pending().has(service.name) || service.isLocked"
+            [attr.aria-label]="service.name"
+            [aria-describedby]="service.isLocked ? lockId(service) : null"
+            (change)="onToggle(service, $event)"></mat-slide-toggle>
+        </div>
+        <vw-error-message [message]="errors()[service.name]"></vw-error-message>
+        @if (service.details && open().has(service.name)) {
+          <pre class="details">{{ service.details | json }}</pre>
+        }
+      </li>
+    }
+  </ul>
+</mat-card>

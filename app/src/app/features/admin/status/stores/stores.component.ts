@@ -1,54 +1,61 @@
-﻿import { Component, computed, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
-import { throwError } from 'rxjs';
-import { catchError, finalize } from 'rxjs/operators';
-import { MatCard } from '@angular/material/card';
+import { Component, computed, inject, signal } from '@angular/core';
+import { Observable } from 'rxjs';
+import { finalize } from 'rxjs/operators';
 import { MatIcon } from '@angular/material/icon';
-import { MatSort, MatSortHeader, Sort } from '@angular/material/sort';
-import { PlatformStoreUpdate } from '@core/api/models/ps2/admin.model';
+import { Sort } from '@angular/material/sort';
+import { DeadlockStoreRepository } from '@core/api/deadlock/deadlock-admin.repository';
+import { LastStoreUpdate, PlatformStoreUpdate } from '@core/api/models/ps2/admin.model';
+import { Ps2Platform } from '@core/api/models/ps2/common.model';
 import { StoreRepository } from '@core/api/ps2/store.repository';
 import { LoaderComponent } from '@shared/ui/loader/loader.component';
 import { ErrorCardComponent } from '@shared/ui/error-card/error-card.component';
 import { PlatformSectionComponent } from '@shared/ui/platform-section/platform-section.component';
 import { groupByPlatform } from '@shared/utils/platforms';
-import { SortCell, sortRows } from '../../../planetside/components/combat-report/combat-report-figures';
-import { formatTimeSpan, parseTimeSpan } from '../../admin-figures';
+import { DEADLOCK_SECTION } from '../deadlock-section';
+import { StoreTableComponent } from './store-table/store-table.component';
 
-/** A store of one Daybreak instance plus the UI state of its refresh button. */
-type StoreRow = PlatformStoreUpdate & { isLoading?: boolean };
+type StoreRefresh = (storeName: string) => Observable<LastStoreUpdate>;
 
 /** The most stores a list holds before it is given a filter box. */
 export const STORES_FILTER_FROM = 10;
 
+/** The reference-data stores of the PlanetSide instances and of Deadlock. The two load apart, so one shows when the other is down. */
 @Component({
     templateUrl: './stores.component.html',
     styleUrls: ['./stores.component.css'],
-    imports: [LoaderComponent, ErrorCardComponent, PlatformSectionComponent, MatCard, MatIcon, MatSort, MatSortHeader, DatePipe]
+    imports: [LoaderComponent, ErrorCardComponent, PlatformSectionComponent, StoreTableComponent, MatIcon]
 })
 
 export class StoresComponent {
     private storeRepository = inject(StoreRepository);
+    private deadlockRepository = inject(DeadlockStoreRepository);
 
     readonly filterFrom = STORES_FILTER_FROM;
-    readonly isLoading = signal(true);
-    readonly hasError = signal(false);
     readonly filter = signal('');
     readonly sort = signal<Sort>({ active: 'storeName', direction: 'asc' });
-    readonly expanded = signal<ReadonlySet<string>>(new Set());
 
-    private readonly stores = signal<StoreRow[]>([]);
-    readonly total = computed(() => this.stores().length);
+    readonly isLoading = signal(true);
+    readonly hasError = signal(false);
+    private readonly stores = signal<PlatformStoreUpdate[]>([]);
 
-    /** The stores matching the filter, split by platform and sorted. */
-    readonly groups = computed(() => {
-        const words = this.filter().toLowerCase().split(' ');
+    readonly deadlockSection = DEADLOCK_SECTION;
+    readonly deadlockLoading = signal(true);
+    readonly deadlockError = signal(false);
+    private readonly deadlockStores = signal<LastStoreUpdate[]>([]);
 
-        const matching = this.stores().filter(store => {
-            const fields = [(store.storeName ?? '').toLowerCase(), store.platform];
-            return words.every(word => fields.some(field => field.includes(word)));
-        });
-        return groupByPlatform(matching).map(group => ({ ...group, items: sortRows(group.items, this.sort(), storeCell) }));
-    });
+    readonly total = computed(() => this.stores().length + this.deadlockStores().length);
+
+    /** The stores matching the filter by name, platform or game. */
+    readonly groups = computed(() => groupByPlatform(this.stores().filter(store => this.matches(store, store.platform))));
+    readonly matchingDeadlock = computed(() => this.deadlockStores().filter(store => this.matches(store, 'deadlock')));
+    readonly noneMatch = computed(() => this.total() > 0 && !this.groups().length && !this.matchingDeadlock().length);
+
+    readonly platformRefresh: Record<Ps2Platform, StoreRefresh> = {
+        pc: name => this.storeRepository.forceUpdate(name, 'pc'),
+        ps4us: name => this.storeRepository.forceUpdate(name, 'ps4us'),
+        ps4eu: name => this.storeRepository.forceUpdate(name, 'ps4eu')
+    };
+    readonly deadlockRefresh: StoreRefresh = name => this.deadlockRepository.forceUpdate(name);
 
     constructor() {
         this.storeRepository.getUpdateLog()
@@ -57,50 +64,26 @@ export class StoresComponent {
                 next: stores => this.stores.set(stores),
                 error: () => this.hasError.set(true)
             });
-    }
 
-    interval(store: StoreRow): string {
-        return formatTimeSpan(store.updateInterval);
-    }
-
-    key(store: StoreRow): string {
-        return `${store.platform}/${store.storeName}`;
-    }
-
-    toggle(store: StoreRow) {
-        this.expanded.update(open => {
-            const next = new Set(open);
-            const key = this.key(store);
-            if (!next.delete(key)) {
-                next.add(key);
-            }
-            return next;
-        });
-    }
-
-    onSort(sort: Sort) {
-        this.sort.set(sort);
-    }
-
-    onStoreRefresh(store: StoreRow) {
-        store.isLoading = true;
-
-        this.storeRepository.forceUpdate(store.storeName, store.platform)
-            .pipe(
-                catchError(error => throwError(() => error)),
-                finalize(() => store.isLoading = false)
-            )
-            .subscribe(storeState => {
-                Object.assign(store, storeState);
-                this.stores.update(stores => [...stores]);
+        this.deadlockRepository.getUpdateLog()
+            .pipe(finalize(() => this.deadlockLoading.set(false)))
+            .subscribe({
+                next: stores => this.deadlockStores.set(stores),
+                error: () => this.deadlockError.set(true)
             });
     }
-}
 
-function storeCell(store: StoreRow, column: string): SortCell {
-    switch (column) {
-        case 'updateInterval': return parseTimeSpan(store.updateInterval);
-        case 'lastUpdated': return store.lastUpdated ? Date.parse(store.lastUpdated) : null;
-        default: return store.storeName;
+    onStoreChange(platform: Ps2Platform, changed: LastStoreUpdate) {
+        this.stores.update(stores => stores.map(store =>
+            store.platform === platform && store.storeName === changed.storeName ? { ...changed, platform } : store));
+    }
+
+    onDeadlockChange(changed: LastStoreUpdate) {
+        this.deadlockStores.update(stores => stores.map(store => store.storeName === changed.storeName ? changed : store));
+    }
+
+    private matches(store: LastStoreUpdate, source: string): boolean {
+        const fields = [(store.storeName ?? '').toLowerCase(), source];
+        return this.filter().toLowerCase().split(' ').every(word => fields.some(field => field.includes(word)));
     }
 }

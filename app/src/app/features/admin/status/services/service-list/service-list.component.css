@@ -1,0 +1,58 @@
+:host {
+    display: block;
+}
+
+.services {
+    margin: 0;
+    padding: 0 16px;
+    list-style: none;
+}
+
+.services li {
+    border-bottom: 1px solid rgba(255, 255, 255, .05);
+}
+
+.services li:last-child {
+    border-bottom: 0;
+}
+
+.service {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
+    font-size: 14px;
+}
+
+/* The name, with the lock pill beside it or, when space is short, beneath it */
+.label {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    min-width: 0;
+}
+
+.name {
+    color: #edeff0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.lock {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.details {
+    margin: 0 0 10px;
+    padding: 10px 12px;
+    overflow-x: auto;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, .2);
+    color: #b4bfc3;
+    font-size: 12px;
+}

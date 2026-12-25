@@ -1,0 +1,25 @@
+:host {
+    display: block;
+}
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 16px;
+}
+
+.progress {
+    margin: 12px 0 0;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+/* Keep the dates beside each other instead of at the far end, with the fields lined up when they stack */
+.controls .stat-dates {
+    margin-left: 0;
+}
+
+.controls .stat-dates > span {
+    min-width: 32px;
+}

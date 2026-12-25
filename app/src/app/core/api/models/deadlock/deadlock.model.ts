@@ -521,3 +521,18 @@ export interface LeaversResponse {
     winRateAgainstLeaver: number | null;
     scenarios: LeaverScenario[];
 }
+
+/** `POST deadlock/rollups/rebuild`: the days being rebuilt, as `yyyy-MM-dd`. */
+export interface RollupRebuildRange {
+    from: string;
+    to: string;
+}
+
+/** The `details` of the `RollupUpdater` service's state. Values that are not set are left out. */
+export interface RollupUpdaterDetails {
+    lastSuccessfulRunUtc?: string;
+    lastDaysRebuilt?: number;
+    lastError?: string;
+    /** Progress of the last rebuild in words: "Rebuilding … to …: done through …", "Rebuilt …" or "Rebuild of … failed". */
+    rebuild?: string;
+}

@@ -5,7 +5,7 @@ import { PlatformInfo } from '@core/platform/platforms';
 let nextId = 0;
 
 /**
- * A titled section for the content of one platform: the platform's icon and name, then whatever is
+ * A titled section for the content of one platform, or of another game: its icon and name, then whatever is
  * projected in. Clicking the header collapses and expands the content.
  */
 @Component({
@@ -15,7 +15,7 @@ let nextId = 0;
     imports: [MatIcon]
 })
 export class PlatformSectionComponent {
-    readonly platform = input.required<PlatformInfo>();
+    readonly platform = input.required<Pick<PlatformInfo, 'name' | 'icon'>>();
     /** How many items the section holds; shown next to the name when set. */
     readonly count = input<number>();
     /** Whether the content is shown. Sections start expanded; bind with `[(expanded)]` to follow or set it. */
