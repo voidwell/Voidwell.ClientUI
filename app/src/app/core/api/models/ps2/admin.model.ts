@@ -1,4 +1,4 @@
-import { IsoDateString, Ps2Platform } from './common.model';
+import { IsoDateString } from './common.model';
 
 /** `GET ps2/psb/sessions` */
 export interface CharacterLastSession {
@@ -34,9 +34,3 @@ export interface LastStoreUpdate {
     /** .NET TimeSpan, serialized as `d.hh:mm:ss`. */
     updateInterval: string;
 }
-
-/** A service state tagged with the Daybreak instance that reported it. */
-export type PlatformServiceState = ServiceState & { platform: Ps2Platform };
-
-/** A store update tagged with the Daybreak instance that reported it. */
-export type PlatformStoreUpdate = LastStoreUpdate & { platform: Ps2Platform };

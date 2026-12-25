@@ -1,24 +1,12 @@
-<vw-loader [loading]="isLoading()"></vw-loader>
-@if (hasError()) {
-  <vw-error-card></vw-error-card>
-} @else {
-  @for (group of serviceGroups(); track group.platform.id) {
-    <vw-platform-section [platform]="group.platform" [count]="group.items.length">
-      <vw-service-list [services]="group.items" [setEnabled]="platformSwitch[group.platform.id]" (serviceChange)="onServiceChange(group.platform.id, $event)"></vw-service-list>
-    </vw-platform-section>
-  }
-}
-
-@if (deadlockLoading() || deadlockError() || deadlockServices().length) {
-  <vw-platform-section class="deadlock" [platform]="deadlockSection" [count]="deadlockServices().length || undefined">
-    <vw-loader [loading]="deadlockLoading()"></vw-loader>
-    @if (deadlockError()) {
-      <vw-error-card></vw-error-card>
-    } @else if (deadlockServices().length) {
-      <vw-service-list [services]="deadlockServices()" [setEnabled]="deadlockSwitch" (serviceChange)="onDeadlockChange($event)"></vw-service-list>
-      @if (rollupUpdater(); as updater) {
-        <vw-rollup-rebuild [service]="updater" (serviceChange)="onDeadlockChange($event)"></vw-rollup-rebuild>
+@for (source of sources; track source.info.id) {
+  @if (source.isLoading() || source.error() || source.items().length) {
+    <vw-status-section [source]="source" [count]="source.items().length">
+      @if (source.items().length) {
+        <vw-service-list [services]="source.items()" [setEnabled]="source.setEnabled" (serviceChange)="onServiceChange(source, $event)"></vw-service-list>
       }
-    }
-  </vw-platform-section>
+      @if (source === deadlock && rollupUpdater(); as updater) {
+        <vw-rollup-rebuild [service]="updater" (serviceChange)="onServiceChange(source, $event)"></vw-rollup-rebuild>
+      }
+    </vw-status-section>
+  }
 }

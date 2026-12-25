@@ -6,7 +6,6 @@ import { Store, provideStore } from '@ngrx/store';
 import { PLATFORM_API_URL, PS2_API_URL } from './api-routes';
 import { VoidwellAuthService } from '../auth/voidwell-auth.service';
 import { reducers } from '../store/app.states';
-import { PlatformServiceState, PlatformStoreUpdate } from './models/ps2/admin.model';
 import { CustomEventRepository } from './platform/custom-event.repository';
 import { PostRepository } from './platform/post.repository';
 import { UtilsRepository } from './platform/utils.repository';
@@ -144,10 +143,12 @@ describe('repositories', () => {
             { name: 'ZoneRepository.getZones', call: () => inject(ZoneRepository).getZones(), method: 'GET', url: ps2Static('zone') },
             { name: 'PsbUtilityRepository.getLastOnlineSessions', call: () => inject(PsbUtilityRepository).getLastOnlineSessions(), method: 'GET', url: ps2Static('psb/sessions') },
 
+            { name: 'ServicesRepository.getStatuses', call: () => inject(ServicesRepository).getStatuses('ps4eu'), method: 'GET', url: ps2Static('services/status?platform=ps4eu') },
             { name: 'ServicesRepository.getStatus', call: () => inject(ServicesRepository).getStatus('feed', 'pc'), method: 'GET', url: ps2('services/feed/status') },
             { name: 'ServicesRepository.enable', call: () => inject(ServicesRepository).enable('feed', 'pc'), method: 'POST', url: ps2('services/feed/enable') },
             { name: 'ServicesRepository.disable', call: () => inject(ServicesRepository).disable('feed', 'pc'), method: 'POST', url: ps2('services/feed/disable') },
 
+            { name: 'StoreRepository.getUpdateLog', call: () => inject(StoreRepository).getUpdateLog('ps4us'), method: 'GET', url: ps2Static('store/updatelog?platform=ps4us') },
             { name: 'StoreRepository.forceUpdate', call: () => inject(StoreRepository).forceUpdate('ItemStore', 'pc'), method: 'POST', url: ps2('store/update/ItemStore') }
         ]);
     });
@@ -157,29 +158,6 @@ describe('repositories', () => {
             TestBed.inject(Store).dispatch({ type: 'noop' });
             inject(WorldRepository).getWorldActivity(17, 1).subscribe();
             http.expectOne(ps2('world/activity?worldId=17&period=1')).flush(null);
-        });
-
-        it('queries all three instances for service states and tags each result', () => {
-            let result: PlatformServiceState[] = [];
-            inject(ServicesRepository).getAllStatuses().subscribe(r => (result = r));
-
-            for (const platform of ['pc', 'ps4us', 'ps4eu']) {
-                http.expectOne(ps2Static(`services/status?platform=${platform}`)).flush([{ name: 'feed', isEnabled: true }]);
-            }
-
-            expect(result.map(r => r.platform)).toEqual(['pc', 'ps4us', 'ps4eu']);
-            expect(result.every(r => r.name === 'feed')).toBe(true);
-        });
-
-        it('keeps working when one instance is down', () => {
-            let result: PlatformStoreUpdate[] = [];
-            inject(StoreRepository).getUpdateLog().subscribe(r => (result = r));
-
-            http.expectOne(ps2Static('store/updatelog?platform=pc')).flush([{ storeName: 'ItemStore' }]);
-            http.expectOne(ps2Static('store/updatelog?platform=ps4us')).flush(null, { status: 503, statusText: 'Unavailable' });
-            http.expectOne(ps2Static('store/updatelog?platform=ps4eu')).flush([]);
-
-            expect(result).toEqual([{ storeName: 'ItemStore', platform: 'pc' }]);
         });
     });
 

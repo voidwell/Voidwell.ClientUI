@@ -1,24 +1,25 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideNativeDateAdapter } from '@angular/material/core';
-import { of, throwError } from 'rxjs';
+import { Subject, TimeoutError, of, throwError } from 'rxjs';
 import { DeadlockRollupRepository, DeadlockServicesRepository } from '@core/api/deadlock/deadlock-admin.repository';
-import { PlatformServiceState } from '@core/api/models/ps2/admin.model';
+import { ServiceState } from '@core/api/models/ps2/admin.model';
+import { Ps2Platform } from '@core/api/models/ps2/common.model';
 import { ServicesRepository } from '@core/api/ps2/services.repository';
 import { ServicesComponent } from './services.component';
 
-const service = (platform: PlatformServiceState['platform'], name: string, isEnabled: boolean, details?: unknown): PlatformServiceState => ({ platform, name, isEnabled, details });
-const services = () => [
-    service('pc', 'Event stream', true, { connected: true }),
-    service('pc', 'World monitor', false),
-    service('ps4us', 'Event stream', true)
-];
+const service = (name: string, isEnabled: boolean, details?: unknown): ServiceState => ({ name, isEnabled, details });
+const SERVICES: Record<Ps2Platform, ServiceState[]> = {
+    pc: [service('Event stream', true, { connected: true }), service('World monitor', false)],
+    ps4us: [service('Event stream', true)],
+    ps4eu: []
+};
 
 function create(repository: Partial<ServicesRepository> = {}, deadlock: Partial<DeadlockServicesRepository> = {}) {
     TestBed.configureTestingModule({
         providers: [
             provideNativeDateAdapter(),
-            { provide: ServicesRepository, useValue: { getAllStatuses: () => of(services()), enable: vi.fn(), disable: vi.fn(), ...repository } },
+            { provide: ServicesRepository, useValue: { getStatuses: (platform: Ps2Platform) => of(SERVICES[platform]), enable: vi.fn(), disable: vi.fn(), ...repository } },
             { provide: DeadlockServicesRepository, useValue: { getStatuses: () => of([]), enable: vi.fn(), disable: vi.fn(), ...deadlock } },
             { provide: DeadlockRollupRepository, useValue: { rebuild: vi.fn() } }
         ]
@@ -79,8 +80,8 @@ describe('ServicesComponent', () => {
     });
 
     it('shows who locks a locked service and keeps its switch off limits', () => {
-        const locked = { ...service('pc', 'World monitor', false), isLocked: true, lockedBy: 'environment variables' };
-        const { el } = create({ getAllStatuses: () => of([service('pc', 'Event stream', true), locked]) });
+        const locked = { ...service('World monitor', false), isLocked: true, lockedBy: 'environment variables' };
+        const { el } = create({ getStatuses: () => of([service('Event stream', true), locked]) });
 
         const rows = [...sections(el)[0].querySelectorAll('li')];
         expect(rows[0].querySelector('.lock')).toBeNull();
@@ -110,11 +111,41 @@ describe('ServicesComponent', () => {
         expect(row.querySelector('vw-error-message')?.textContent).toContain('is locked because it is set by appsettings.json');
     });
 
-    it('shows the error card when the services fail to load', () => {
-        const { el } = create({ getAllStatuses: () => throwError(() => new Error('nope')) });
+    it('shows each platform as it answers, without waiting for a slow one', () => {
+        const slow = new Subject<ServiceState[]>();
+        const { fixture, el } = create({ getStatuses: platform => platform === 'ps4eu' ? slow : of(SERVICES[platform]) });
 
-        expect(el.querySelector('vw-error-card')).not.toBeNull();
-        expect(sections(el)).toHaveLength(0);
+        expect(sections(el).map(names)).toEqual([['Event stream', 'World monitor'], ['Event stream'], []]);
+        expect(sections(el)[2].querySelector('.platform-section-name')?.textContent).toBe('PS4-EU');
+
+        slow.next([service('World monitor', true)]);
+        fixture.detectChanges();
+        expect(names(sections(el)[2])).toEqual(['World monitor']);
+    });
+
+    it('says which platform did not respond, and loads only that one again', () => {
+        let isDown = true;
+        const getStatuses = vi.fn((platform: Ps2Platform) => platform === 'ps4us' && isDown ? throwError(() => new TimeoutError()) : of(SERVICES[platform]));
+        const { fixture, el } = create({ getStatuses });
+        const section = sections(el)[1];
+
+        expect(names(sections(el)[0])).toEqual(['Event stream', 'World monitor']);
+        expect(section.querySelector('[role="alert"]')?.textContent).toContain("PS4-US didn't respond.");
+
+        isDown = false;
+        getStatuses.mockClear();
+        (section.querySelector('[role="alert"] button') as HTMLElement).click();
+        fixture.detectChanges();
+
+        expect(getStatuses.mock.calls).toEqual([['ps4us']]);
+        expect(section.querySelector('[role="alert"]')).toBeNull();
+        expect(names(section)).toEqual(['Event stream']);
+    });
+
+    it('tells an error answer from no answer', () => {
+        const { el } = create({ getStatuses: () => throwError(() => new HttpErrorResponse({ status: 500 })) });
+
+        expect(sections(el)[0].querySelector('[role="alert"]')?.textContent).toContain('PC returned an error.');
     });
 
     describe('Deadlock', () => {
@@ -146,13 +177,13 @@ describe('ServicesComponent', () => {
         });
 
         it('shows when the PlanetSide services fail to load, and the other way around', () => {
-            const first = create({ getAllStatuses: () => throwError(() => new Error('nope')) }, { getStatuses: () => of(DEADLOCK) }).el;
-            expect(sections(first).map(names)).toEqual([['MatchUpdater', 'RollupUpdater']]);
+            const first = create({ getStatuses: () => throwError(() => new Error('nope')) }, { getStatuses: () => of(DEADLOCK) }).el;
+            expect(names(sections(first)[3])).toEqual(['MatchUpdater', 'RollupUpdater']);
             TestBed.resetTestingModule();
 
             const second = create({}, { getStatuses: () => throwError(() => new Error('nope')) }).el;
             expect(sections(second)).toHaveLength(3);
-            expect(sections(second)[2].querySelector('vw-error-card')).not.toBeNull();
+            expect(sections(second)[2].querySelector('[role="alert"]')?.textContent).toContain('Deadlock returned an error.');
         });
     });
 });
