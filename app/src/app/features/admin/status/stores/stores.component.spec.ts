@@ -1,11 +1,13 @@
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { TimeoutError, of, throwError } from 'rxjs';
 import { DeadlockStoreRepository } from '@core/api/deadlock/deadlock-admin.repository';
-import { PlatformStoreUpdate } from '@core/api/models/ps2/admin.model';
+import { LastStoreUpdate } from '@core/api/models/ps2/admin.model';
+import { Ps2Platform } from '@core/api/models/ps2/common.model';
 import { StoreRepository } from '@core/api/ps2/store.repository';
 import { StoresComponent } from './stores.component';
 
-const store = (platform: PlatformStoreUpdate['platform'], storeName: string, updateInterval: string, lastUpdated?: string): PlatformStoreUpdate =>
+type PlatformStore = LastStoreUpdate & { platform: Ps2Platform };
+const store = (platform: Ps2Platform, storeName: string, updateInterval: string, lastUpdated?: string): PlatformStore =>
     ({ platform, storeName, updateInterval, lastUpdated });
 const STORES = [
     store('pc', 'Vehicle', '1.00:00:00', '2026-10-25T04:00:00Z'),
@@ -17,7 +19,7 @@ const STORES = [
 function create(repository: Partial<StoreRepository> = {}, stores = STORES, deadlock: Partial<DeadlockStoreRepository> = {}) {
     TestBed.configureTestingModule({
         providers: [
-            { provide: StoreRepository, useValue: { getUpdateLog: () => of(stores), forceUpdate: vi.fn(), ...repository } },
+            { provide: StoreRepository, useValue: { getUpdateLog: (platform: Ps2Platform) => of(stores.filter(s => s.platform === platform)), forceUpdate: vi.fn(), ...repository } },
             { provide: DeadlockStoreRepository, useValue: { getUpdateLog: () => of([]), forceUpdate: vi.fn(), ...deadlock } }
         ]
     });
@@ -91,10 +93,11 @@ describe('StoresComponent', () => {
         expect(cells(sections(el)[0].querySelectorAll('tbody tr')[2])[1]).toContain('Oct 26, 2026');
     });
 
-    it('shows the error card when the stores fail to load', () => {
-        const { el } = create({ getUpdateLog: () => throwError(() => new Error('nope')) });
+    it('says which platform did not respond next to the ones that did', () => {
+        const { el } = create({ getUpdateLog: platform => platform === 'ps4eu' ? throwError(() => new TimeoutError()) : of([STORES[1]]) });
 
-        expect(el.querySelector('vw-error-card')).not.toBeNull();
+        expect(sections(el).map(names)).toEqual([['Item'], ['Item'], []]);
+        expect(sections(el)[2].querySelector('[role="alert"]')?.textContent).toContain("PS4-EU didn't respond.");
     });
 
     it('says why a store could not be refreshed, and offers the button again', () => {
@@ -135,12 +138,12 @@ describe('StoresComponent', () => {
             const failing = { getUpdateLog: () => throwError(() => new Error('nope')) };
 
             const first = create(failing, STORES, { getUpdateLog: () => of(DEADLOCK) }).el;
-            expect(sections(first).map(names)).toEqual([['HeroStore', 'PatchStore']]);
+            expect(names(sections(first)[3])).toEqual(['HeroStore', 'PatchStore']);
             TestBed.resetTestingModule();
 
             const second = create({}, STORES, failing).el;
             expect(sections(second)).toHaveLength(3);
-            expect(sections(second)[2].querySelector('vw-error-card')).not.toBeNull();
+            expect(sections(second)[2].querySelector('[role="alert"]')?.textContent).toContain('Deadlock returned an error.');
         });
 
         it('is found by the filter by its name', () => {

@@ -1,0 +1,13 @@
+:host {
+    display: block;
+}
+
+.failed {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 0 16px;
+    font-size: 14px;
+}

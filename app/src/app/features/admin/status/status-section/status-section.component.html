@@ -1,0 +1,12 @@
+<vw-platform-section [platform]="source().info" [count]="count() || undefined">
+  <vw-loader [variant]="loader()" [rows]="4" [loading]="source().isLoading()"></vw-loader>
+  @if (source().error(); as message) {
+    <mat-card class="stat-card mb-4">
+      <div class="failed" role="alert">
+        <span>{{ message }}</span>
+        <button type="button" class="stat-ghost" [attr.aria-label]="'Try ' + source().info.name + ' again'" (click)="source().load()">Try again</button>
+      </div>
+    </mat-card>
+  }
+  <ng-content></ng-content>
+</vw-platform-section>

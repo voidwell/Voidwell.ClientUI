@@ -7,26 +7,14 @@
   </div>
 }
 
-<vw-loader variant="table" [rows]="8" [loading]="isLoading()"></vw-loader>
-@if (hasError()) {
-  <vw-error-card></vw-error-card>
-} @else {
-  @for (group of groups(); track group.platform.id) {
-    <vw-platform-section [platform]="group.platform" [count]="group.items.length">
-      <vw-store-table [stores]="group.items" [(sort)]="sort" [refresh]="platformRefresh[group.platform.id]" (storeChange)="onStoreChange(group.platform.id, $event)"></vw-store-table>
-    </vw-platform-section>
+@for (source of sources; track source.info.id) {
+  @if (source.isLoading() || source.error() || source.matching().length) {
+    <vw-status-section loader="table" [source]="source" [count]="source.matching().length">
+      @if (source.matching().length) {
+        <vw-store-table [stores]="source.matching()" [(sort)]="sort" [refresh]="source.refresh" (storeChange)="onStoreChange(source, $event)"></vw-store-table>
+      }
+    </vw-status-section>
   }
-}
-
-@if (deadlockLoading() || deadlockError() || matchingDeadlock().length) {
-  <vw-platform-section class="deadlock" [platform]="deadlockSection" [count]="matchingDeadlock().length || undefined">
-    <vw-loader variant="table" [rows]="4" [loading]="deadlockLoading()"></vw-loader>
-    @if (deadlockError()) {
-      <vw-error-card></vw-error-card>
-    } @else if (matchingDeadlock().length) {
-      <vw-store-table [stores]="matchingDeadlock()" [(sort)]="sort" [refresh]="deadlockRefresh" (storeChange)="onDeadlockChange($event)"></vw-store-table>
-    }
-  </vw-platform-section>
 }
 
 @if (noneMatch()) {

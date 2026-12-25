@@ -1,29 +1,30 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, Signal, computed, inject, signal } from '@angular/core';
 import { Observable } from 'rxjs';
-import { finalize } from 'rxjs/operators';
 import { MatIcon } from '@angular/material/icon';
 import { Sort } from '@angular/material/sort';
 import { DeadlockStoreRepository } from '@core/api/deadlock/deadlock-admin.repository';
-import { LastStoreUpdate, PlatformStoreUpdate } from '@core/api/models/ps2/admin.model';
-import { Ps2Platform } from '@core/api/models/ps2/common.model';
+import { LastStoreUpdate } from '@core/api/models/ps2/admin.model';
 import { StoreRepository } from '@core/api/ps2/store.repository';
-import { LoaderComponent } from '@shared/ui/loader/loader.component';
-import { ErrorCardComponent } from '@shared/ui/error-card/error-card.component';
-import { PlatformSectionComponent } from '@shared/ui/platform-section/platform-section.component';
-import { groupByPlatform } from '@shared/utils/platforms';
-import { DEADLOCK_SECTION } from '../deadlock-section';
+import { PLATFORMS } from '@core/platform/platforms';
+import { StatusSectionComponent } from '../status-section/status-section.component';
+import { DEADLOCK_INFO, StatusSource } from '../status-source';
 import { StoreTableComponent } from './store-table/store-table.component';
 
 type StoreRefresh = (storeName: string) => Observable<LastStoreUpdate>;
+type StoreSource = StatusSource<LastStoreUpdate> & {
+    refresh: StoreRefresh;
+    /** The stores matching the filter by name, platform or game. */
+    matching: Signal<LastStoreUpdate[]>;
+};
 
 /** The most stores a list holds before it is given a filter box. */
 export const STORES_FILTER_FROM = 10;
 
-/** The reference-data stores of the PlanetSide instances and of Deadlock. The two load apart, so one shows when the other is down. */
+/** The reference-data stores of each PlanetSide instance and of Deadlock. */
 @Component({
     templateUrl: './stores.component.html',
     styleUrls: ['./stores.component.css'],
-    imports: [LoaderComponent, ErrorCardComponent, PlatformSectionComponent, StoreTableComponent, MatIcon]
+    imports: [StatusSectionComponent, StoreTableComponent, MatIcon]
 })
 
 export class StoresComponent {
@@ -34,52 +35,25 @@ export class StoresComponent {
     readonly filter = signal('');
     readonly sort = signal<Sort>({ active: 'storeName', direction: 'asc' });
 
-    readonly isLoading = signal(true);
-    readonly hasError = signal(false);
-    private readonly stores = signal<PlatformStoreUpdate[]>([]);
+    readonly sources: StoreSource[] = [
+        ...PLATFORMS.map(platform => this.createSource(
+            new StatusSource(platform, () => this.storeRepository.getUpdateLog(platform.id)),
+            name => this.storeRepository.forceUpdate(name, platform.id))),
+        this.createSource(
+            new StatusSource(DEADLOCK_INFO, () => this.deadlockRepository.getUpdateLog()),
+            name => this.deadlockRepository.forceUpdate(name))
+    ];
 
-    readonly deadlockSection = DEADLOCK_SECTION;
-    readonly deadlockLoading = signal(true);
-    readonly deadlockError = signal(false);
-    private readonly deadlockStores = signal<LastStoreUpdate[]>([]);
+    readonly total = computed(() => this.sources.reduce((total, source) => total + source.items().length, 0));
+    readonly noneMatch = computed(() => this.total() > 0 && this.sources.every(source => !source.matching().length));
 
-    readonly total = computed(() => this.stores().length + this.deadlockStores().length);
-
-    /** The stores matching the filter by name, platform or game. */
-    readonly groups = computed(() => groupByPlatform(this.stores().filter(store => this.matches(store, store.platform))));
-    readonly matchingDeadlock = computed(() => this.deadlockStores().filter(store => this.matches(store, 'deadlock')));
-    readonly noneMatch = computed(() => this.total() > 0 && !this.groups().length && !this.matchingDeadlock().length);
-
-    readonly platformRefresh: Record<Ps2Platform, StoreRefresh> = {
-        pc: name => this.storeRepository.forceUpdate(name, 'pc'),
-        ps4us: name => this.storeRepository.forceUpdate(name, 'ps4us'),
-        ps4eu: name => this.storeRepository.forceUpdate(name, 'ps4eu')
-    };
-    readonly deadlockRefresh: StoreRefresh = name => this.deadlockRepository.forceUpdate(name);
-
-    constructor() {
-        this.storeRepository.getUpdateLog()
-            .pipe(finalize(() => this.isLoading.set(false)))
-            .subscribe({
-                next: stores => this.stores.set(stores),
-                error: () => this.hasError.set(true)
-            });
-
-        this.deadlockRepository.getUpdateLog()
-            .pipe(finalize(() => this.deadlockLoading.set(false)))
-            .subscribe({
-                next: stores => this.deadlockStores.set(stores),
-                error: () => this.deadlockError.set(true)
-            });
+    onStoreChange(source: StoreSource, changed: LastStoreUpdate) {
+        source.items.update(stores => stores.map(store => store.storeName === changed.storeName ? changed : store));
     }
 
-    onStoreChange(platform: Ps2Platform, changed: LastStoreUpdate) {
-        this.stores.update(stores => stores.map(store =>
-            store.platform === platform && store.storeName === changed.storeName ? { ...changed, platform } : store));
-    }
-
-    onDeadlockChange(changed: LastStoreUpdate) {
-        this.deadlockStores.update(stores => stores.map(store => store.storeName === changed.storeName ? changed : store));
+    private createSource(source: StatusSource<LastStoreUpdate>, refresh: StoreRefresh): StoreSource {
+        const matching = computed(() => source.items().filter(store => this.matches(store, source.info.id)));
+        return Object.assign(source, { refresh, matching });
     }
 
     private matches(store: LastStoreUpdate, source: string): boolean {
