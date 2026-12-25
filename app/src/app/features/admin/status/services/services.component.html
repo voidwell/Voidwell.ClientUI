@@ -1,38 +1,24 @@
-﻿<vw-loader [loading]="isLoading"></vw-loader>
-@if (errorMessage) {
+<vw-loader [loading]="isLoading()"></vw-loader>
+@if (hasError()) {
   <vw-error-card></vw-error-card>
 } @else {
-  @for (group of serviceGroups; track group.platform.id) {
+  @for (group of serviceGroups(); track group.platform.id) {
     <vw-platform-section [platform]="group.platform" [count]="group.items.length">
-      <mat-card class="stat-card mb-4">
-        <ul class="services">
-          @for (service of group.items; track service) {
-            <li>
-              <div class="service">
-                <div class="label">
-                  <span class="name">{{ service.name }}</span>
-                  @if (service.isLocked) {
-                    <span class="stat-pill lock" [attr.id]="'lock-' + key(service)" [title]="lockTitle(service)">Set by {{ service.lockedBy ?? 'configuration' }}</span>
-                  }
-                </div>
-                @if (service.details) {
-                  <button type="button" class="stat-ghost" [attr.aria-expanded]="open().has(key(service))" (click)="toggleDetails(service)">Details</button>
-                }
-                <mat-slide-toggle
-                  [checked]="service.isEnabled"
-                  [disabled]="service.isLoading || service.isLocked"
-                  [attr.aria-label]="service.name"
-                  [aria-describedby]="service.isLocked ? 'lock-' + key(service) : null"
-                  (change)="onServiceUpdate(service, $event)"></mat-slide-toggle>
-              </div>
-              <vw-error-message [message]="service.errorMessage"></vw-error-message>
-              @if (service.details && open().has(key(service))) {
-                <pre class="details">{{ service.details | json }}</pre>
-              }
-            </li>
-          }
-        </ul>
-      </mat-card>
+      <vw-service-list [services]="group.items" [setEnabled]="platformSwitch[group.platform.id]" (serviceChange)="onServiceChange(group.platform.id, $event)"></vw-service-list>
     </vw-platform-section>
   }
+}
+
+@if (deadlockLoading() || deadlockError() || deadlockServices().length) {
+  <vw-platform-section class="deadlock" [platform]="deadlockSection" [count]="deadlockServices().length || undefined">
+    <vw-loader [loading]="deadlockLoading()"></vw-loader>
+    @if (deadlockError()) {
+      <vw-error-card></vw-error-card>
+    } @else if (deadlockServices().length) {
+      <vw-service-list [services]="deadlockServices()" [setEnabled]="deadlockSwitch" (serviceChange)="onDeadlockChange($event)"></vw-service-list>
+      @if (rollupUpdater(); as updater) {
+        <vw-rollup-rebuild [service]="updater" (serviceChange)="onDeadlockChange($event)"></vw-rollup-rebuild>
+      }
+    }
+  </vw-platform-section>
 }

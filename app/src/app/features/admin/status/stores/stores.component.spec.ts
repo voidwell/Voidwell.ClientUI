@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
+import { DeadlockStoreRepository } from '@core/api/deadlock/deadlock-admin.repository';
 import { PlatformStoreUpdate } from '@core/api/models/ps2/admin.model';
 import { StoreRepository } from '@core/api/ps2/store.repository';
 import { StoresComponent } from './stores.component';
@@ -13,9 +14,12 @@ const STORES = [
     store('ps4us', 'Item', '1.00:00:00', '2026-10-25T04:00:00Z')
 ];
 
-function create(repository: Partial<StoreRepository> = {}, stores = STORES) {
+function create(repository: Partial<StoreRepository> = {}, stores = STORES, deadlock: Partial<DeadlockStoreRepository> = {}) {
     TestBed.configureTestingModule({
-        providers: [{ provide: StoreRepository, useValue: { getUpdateLog: () => of(stores), forceUpdate: vi.fn(), ...repository } }]
+        providers: [
+            { provide: StoreRepository, useValue: { getUpdateLog: () => of(stores), forceUpdate: vi.fn(), ...repository } },
+            { provide: DeadlockStoreRepository, useValue: { getUpdateLog: () => of([]), forceUpdate: vi.fn(), ...deadlock } }
+        ]
     });
     const fixture = TestBed.createComponent(StoresComponent);
     fixture.detectChanges();
@@ -91,5 +95,64 @@ describe('StoresComponent', () => {
         const { el } = create({ getUpdateLog: () => throwError(() => new Error('nope')) });
 
         expect(el.querySelector('vw-error-card')).not.toBeNull();
+    });
+
+    it('says why a store could not be refreshed, and offers the button again', () => {
+        const { fixture, el } = create({ forceUpdate: () => throwError(() => new Error('timed out')) });
+        const button = el.querySelector('button.stat-ghost') as HTMLButtonElement;
+
+        button.click();
+        fixture.detectChanges();
+
+        expect(el.querySelector('vw-error-message')?.textContent).toContain('Item: timed out');
+        expect(button.disabled).toBe(false);
+    });
+
+    describe('Deadlock', () => {
+        const DEADLOCK = [
+            { storeName: 'HeroStore', updateInterval: '7.00:00:00', lastUpdated: '2026-12-20T04:00:00Z' },
+            { storeName: 'PatchStore', updateInterval: '1.00:00:00' }
+        ];
+
+        it('lists its stores in a section after the platforms, and refreshes them through its own API', () => {
+            const ps2Update = vi.fn();
+            const forceUpdate = vi.fn(() => of({ ...DEADLOCK[1], lastUpdated: '2026-12-24T12:00:00Z' }));
+            const { fixture, el } = create({ forceUpdate: ps2Update }, STORES, { getUpdateLog: () => of(DEADLOCK), forceUpdate });
+            const section = sections(el)[2];
+
+            expect(section.querySelector('.platform-section-name')?.textContent).toBe('Deadlock');
+            expect(names(section)).toEqual(['HeroStore', 'PatchStore']);
+
+            (section.querySelectorAll('button.stat-ghost')[1] as HTMLElement).click();
+            fixture.detectChanges();
+
+            expect(forceUpdate).toHaveBeenCalledWith('PatchStore');
+            expect(ps2Update).not.toHaveBeenCalled();
+            expect(cells(section.querySelectorAll('tbody tr')[1])[1]).toContain('Dec 24, 2026');
+        });
+
+        it('shows when the PlanetSide stores fail to load, and the other way around', () => {
+            const failing = { getUpdateLog: () => throwError(() => new Error('nope')) };
+
+            const first = create(failing, STORES, { getUpdateLog: () => of(DEADLOCK) }).el;
+            expect(sections(first).map(names)).toEqual([['HeroStore', 'PatchStore']]);
+            TestBed.resetTestingModule();
+
+            const second = create({}, STORES, failing).el;
+            expect(sections(second)).toHaveLength(3);
+            expect(sections(second)[2].querySelector('vw-error-card')).not.toBeNull();
+        });
+
+        it('is found by the filter by its name', () => {
+            const many = Array.from({ length: 12 }, (_, i) => store('pc', `Store ${i}`, '01:00:00'));
+            const { fixture, el } = create({}, many, { getUpdateLog: () => of(DEADLOCK) });
+            const input = el.querySelector('.stat-search input') as HTMLInputElement;
+
+            input.value = 'deadlock';
+            input.dispatchEvent(new Event('input'));
+            fixture.detectChanges();
+
+            expect(sections(el).map(names)).toEqual([['HeroStore', 'PatchStore']]);
+        });
     });
 });

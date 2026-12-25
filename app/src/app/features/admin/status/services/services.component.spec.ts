@@ -1,21 +1,27 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { provideNativeDateAdapter } from '@angular/material/core';
 import { of, throwError } from 'rxjs';
+import { DeadlockRollupRepository, DeadlockServicesRepository } from '@core/api/deadlock/deadlock-admin.repository';
 import { PlatformServiceState } from '@core/api/models/ps2/admin.model';
 import { ServicesRepository } from '@core/api/ps2/services.repository';
 import { ServicesComponent } from './services.component';
 
 const service = (platform: PlatformServiceState['platform'], name: string, isEnabled: boolean, details?: unknown): PlatformServiceState => ({ platform, name, isEnabled, details });
-// A fresh list for each test, because the component updates the rows it is given
 const services = () => [
     service('pc', 'Event stream', true, { connected: true }),
     service('pc', 'World monitor', false),
     service('ps4us', 'Event stream', true)
 ];
 
-function create(repository: Partial<ServicesRepository> = {}) {
+function create(repository: Partial<ServicesRepository> = {}, deadlock: Partial<DeadlockServicesRepository> = {}) {
     TestBed.configureTestingModule({
-        providers: [{ provide: ServicesRepository, useValue: { getAllStatuses: () => of(services()), enable: vi.fn(), disable: vi.fn(), ...repository } }]
+        providers: [
+            provideNativeDateAdapter(),
+            { provide: ServicesRepository, useValue: { getAllStatuses: () => of(services()), enable: vi.fn(), disable: vi.fn(), ...repository } },
+            { provide: DeadlockServicesRepository, useValue: { getStatuses: () => of([]), enable: vi.fn(), disable: vi.fn(), ...deadlock } },
+            { provide: DeadlockRollupRepository, useValue: { rebuild: vi.fn() } }
+        ]
     });
     const fixture = TestBed.createComponent(ServicesComponent);
     fixture.detectChanges();
@@ -109,5 +115,44 @@ describe('ServicesComponent', () => {
 
         expect(el.querySelector('vw-error-card')).not.toBeNull();
         expect(sections(el)).toHaveLength(0);
+    });
+
+    describe('Deadlock', () => {
+        const DEADLOCK = [{ name: 'MatchUpdater', isEnabled: false }, { name: 'RollupUpdater', isEnabled: true }];
+
+        it('lists its services in a section after the platforms, and switches them through its own API', () => {
+            const ps2Enable = vi.fn();
+            const enable = vi.fn(() => of({ name: 'MatchUpdater', isEnabled: true }));
+            const { fixture, el } = create({ enable: ps2Enable }, { getStatuses: () => of(DEADLOCK), enable });
+            const section = sections(el)[2];
+
+            expect(section.querySelector('.platform-section-name')?.textContent).toBe('Deadlock');
+            expect(names(section)).toEqual(['MatchUpdater', 'RollupUpdater']);
+
+            const toggle = section.querySelector('mat-slide-toggle button') as HTMLElement;
+            toggle.click();
+            fixture.detectChanges();
+
+            expect(enable).toHaveBeenCalledWith('MatchUpdater');
+            expect(ps2Enable).not.toHaveBeenCalled();
+            expect(toggle.getAttribute('aria-checked')).toBe('true');
+        });
+
+        it('offers a rollup rebuild only when the API has the service that runs it', () => {
+            expect(create({}, { getStatuses: () => of(DEADLOCK) }).el.querySelector('vw-rollup-rebuild')).not.toBeNull();
+            TestBed.resetTestingModule();
+
+            expect(create({}, { getStatuses: () => of([DEADLOCK[0]]) }).el.querySelector('vw-rollup-rebuild')).toBeNull();
+        });
+
+        it('shows when the PlanetSide services fail to load, and the other way around', () => {
+            const first = create({ getAllStatuses: () => throwError(() => new Error('nope')) }, { getStatuses: () => of(DEADLOCK) }).el;
+            expect(sections(first).map(names)).toEqual([['MatchUpdater', 'RollupUpdater']]);
+            TestBed.resetTestingModule();
+
+            const second = create({}, { getStatuses: () => throwError(() => new Error('nope')) }).el;
+            expect(sections(second)).toHaveLength(3);
+            expect(sections(second)[2].querySelector('vw-error-card')).not.toBeNull();
+        });
     });
 });

@@ -1,110 +1,76 @@
-﻿import { HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
-import { ChangeDetectorRef, Component, inject, signal } from '@angular/core';
-import { MatSlideToggleChange, MatSlideToggle } from '@angular/material/slide-toggle';
-import { Observable, throwError } from 'rxjs';
-import { catchError, finalize } from 'rxjs/operators';
-import { PlatformServiceState, ServiceLockedError, ServiceState } from '@core/api/models/ps2/admin.model';
+import { Component, computed, inject, signal } from '@angular/core';
+import { Observable } from 'rxjs';
+import { finalize } from 'rxjs/operators';
+import { DeadlockServicesRepository } from '@core/api/deadlock/deadlock-admin.repository';
+import { PlatformServiceState, ServiceState } from '@core/api/models/ps2/admin.model';
+import { Ps2Platform } from '@core/api/models/ps2/common.model';
 import { ServicesRepository } from '@core/api/ps2/services.repository';
-import { getErrorMessage } from '@core/util/error-message';
 import { LoaderComponent } from '@shared/ui/loader/loader.component';
-import { ErrorMessageComponent } from '@shared/ui/error-message/error-message.component';
 import { ErrorCardComponent } from '@shared/ui/error-card/error-card.component';
 import { PlatformSectionComponent } from '@shared/ui/platform-section/platform-section.component';
-import { PlatformGroup, groupByPlatform } from '@shared/utils/platforms';
-import { MatCard } from '@angular/material/card';
-import { JsonPipe } from '@angular/common';
+import { groupByPlatform } from '@shared/utils/platforms';
+import { DEADLOCK_SECTION } from '../deadlock-section';
+import { ROLLUP_SERVICE, RollupRebuildComponent } from './rollup-rebuild/rollup-rebuild.component';
+import { ServiceListComponent } from './service-list/service-list.component';
 
-/** A service of one Daybreak instance plus the UI state of its toggle. */
-type ServiceRow = PlatformServiceState & { isLoading?: boolean; errorMessage?: string | null };
+type ServiceSwitch = (serviceName: string, enabled: boolean) => Observable<ServiceState>;
 
+/** The background services of the PlanetSide instances and of Deadlock. The two load apart, so one shows when the other is down. */
 @Component({
     templateUrl: './services.component.html',
     styleUrls: ['./services.component.css'],
-    imports: [LoaderComponent, ErrorMessageComponent, ErrorCardComponent, PlatformSectionComponent, MatCard, MatSlideToggle, JsonPipe]
+    imports: [LoaderComponent, ErrorCardComponent, PlatformSectionComponent, ServiceListComponent, RollupRebuildComponent]
 })
 
 export class ServicesComponent {
     private servicesRepository = inject(ServicesRepository);
-    private cdr = inject(ChangeDetectorRef);
+    private deadlockRepository = inject(DeadlockServicesRepository);
 
-    isLoading: boolean;
-    errorMessage: string;
-    serviceGroups: PlatformGroup<ServiceRow>[] = [];
+    readonly isLoading = signal(true);
+    readonly hasError = signal(false);
+    private readonly services = signal<PlatformServiceState[]>([]);
+    readonly serviceGroups = computed(() => groupByPlatform(this.services()));
 
-    /** The services whose details are open, as `platform/name`. */
-    readonly open = signal<ReadonlySet<string>>(new Set());
+    readonly deadlockSection = DEADLOCK_SECTION;
+    readonly deadlockLoading = signal(true);
+    readonly deadlockError = signal(false);
+    readonly deadlockServices = signal<ServiceState[]>([]);
+    readonly rollupUpdater = computed(() => this.deadlockServices().find(service => service.name === ROLLUP_SERVICE));
+
+    readonly platformSwitch: Record<Ps2Platform, ServiceSwitch> = {
+        pc: this.switchFor('pc'),
+        ps4us: this.switchFor('ps4us'),
+        ps4eu: this.switchFor('ps4eu')
+    };
+    readonly deadlockSwitch: ServiceSwitch = (name, enabled) =>
+        enabled ? this.deadlockRepository.enable(name) : this.deadlockRepository.disable(name);
 
     constructor() {
-        this.isLoading = true;
-        this.errorMessage = null;
-
         this.servicesRepository.getAllStatuses()
-            .pipe(catchError(error => {
-                this.errorMessage = getErrorMessage(error)
-                return throwError(() => error);
-            }))
-            .pipe(finalize(() => {
-                this.isLoading = false;
-                this.cdr.markForCheck();
-            }))
-            .subscribe(services => {
-                this.serviceGroups = groupByPlatform(services);
+            .pipe(finalize(() => this.isLoading.set(false)))
+            .subscribe({
+                next: services => this.services.set(services),
+                error: () => this.hasError.set(true)
+            });
+
+        this.deadlockRepository.getStatuses()
+            .pipe(finalize(() => this.deadlockLoading.set(false)))
+            .subscribe({
+                next: services => this.deadlockServices.set(services),
+                error: () => this.deadlockError.set(true)
             });
     }
 
-    key(service: ServiceRow): string {
-        return `${service.platform}/${service.name}`;
+    onServiceChange(platform: Ps2Platform, changed: ServiceState) {
+        this.services.update(services => services.map(service =>
+            service.platform === platform && service.name === changed.name ? { ...changed, platform } : service));
     }
 
-    toggleDetails(service: ServiceRow) {
-        this.open.update(open => {
-            const next = new Set(open);
-            const key = this.key(service);
-            if (!next.delete(key)) {
-                next.add(key);
-            }
-            return next;
-        });
+    onDeadlockChange(changed: ServiceState) {
+        this.deadlockServices.update(services => services.map(service => service.name === changed.name ? changed : service));
     }
 
-    onServiceUpdate(service: ServiceRow, event: MatSlideToggleChange) {
-        service.isLoading = true;
-        service.errorMessage = null;
-
-        let serviceRequest: Observable<ServiceState>;
-
-        if (event.checked) {
-            serviceRequest = this.servicesRepository.enable(service.name, service.platform);
-        } else {
-            serviceRequest = this.servicesRepository.disable(service.name, service.platform);
-        }
-
-        serviceRequest
-            .pipe(catchError(error => {
-                service.errorMessage = getErrorMessage(error)
-                event.source.checked = !event.checked;
-                if (isLockedError(error)) {
-                    // Locked since the page loaded; show it so the switch stops being offered
-                    service.isLocked = true;
-                    service.lockedBy = error.error.lockedBy ?? null;
-                }
-                return throwError(() => error);
-            }))
-            .pipe(finalize(() => {
-                service.isLoading = false;
-                this.cdr.markForCheck();
-            }))
-            .subscribe(serviceState => {
-                Object.assign(service, serviceState);
-            });
+    private switchFor(platform: Ps2Platform): ServiceSwitch {
+        return (name, enabled) => enabled ? this.servicesRepository.enable(name, platform) : this.servicesRepository.disable(name, platform);
     }
-
-    lockTitle(service: ServiceRow): string {
-        return `Set by ${service.lockedBy ?? 'the server configuration'}, so it can't be changed here`;
-    }
-}
-
-function isLockedError(error: unknown): error is HttpErrorResponse & { error: ServiceLockedError } {
-    return error instanceof HttpErrorResponse && error.status === HttpStatusCode.Conflict
-        && typeof error.error === 'object' && error.error !== null && 'message' in error.error;
 }

@@ -1,0 +1,34 @@
+<mat-card class="stat-card mb-4">
+  <mat-card-title>Rebuild rollups</mat-card-title>
+  <mat-card-content>
+    <p class="stat-hint m-0 mt-2 mb-3">
+      Works the daily statistics out again from the stored matches. Leave a date empty to reach to the first or last day with matches.
+    </p>
+    <form class="controls" [formGroup]="form" (ngSubmit)="rebuild()">
+      <div class="stat-dates">
+        <span>From</span>
+        <mat-form-field class="stat-input-date" subscriptSizing="dynamic">
+          <input matInput [matDatepicker]="fromPicker" formControlName="from" aria-label="From date">
+          <mat-datepicker-toggle matSuffix [for]="fromPicker"></mat-datepicker-toggle>
+          <mat-datepicker #fromPicker></mat-datepicker>
+        </mat-form-field>
+      </div>
+      <div class="stat-dates">
+        <span>To</span>
+        <mat-form-field class="stat-input-date" subscriptSizing="dynamic">
+          <input matInput [matDatepicker]="toPicker" formControlName="to" aria-label="To date">
+          <mat-datepicker-toggle matSuffix [for]="toPicker"></mat-datepicker-toggle>
+          <mat-datepicker #toPicker></mat-datepicker>
+        </mat-form-field>
+      </div>
+      <button type="submit" class="stat-ghost" [disabled]="isStarting() || isRunning() || !!dateError()">Rebuild</button>
+    </form>
+    @if (dateError(); as message) {
+      <p class="stat-hint m-0 mt-3" role="alert">{{ message }}</p>
+    }
+    @if (details().rebuild; as progress) {
+      <p class="progress" role="status">{{ progress }}</p>
+    }
+    <vw-error-message [message]="errorMessage() ?? failure()"></vw-error-message>
+  </mat-card-content>
+</mat-card>

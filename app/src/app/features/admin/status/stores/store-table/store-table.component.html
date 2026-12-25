@@ -1,0 +1,39 @@
+<mat-card class="stat-card mb-4">
+  <div class="stat-table-wrap">
+    <table class="stat-table" matSort [matSortActive]="sort().active" [matSortDirection]="sort().direction" matSortDisableClear (matSortChange)="sort.set($event)">
+      <thead>
+        <tr>
+          <th class="left pinned" mat-sort-header="storeName" start="asc">Store</th>
+          <th class="left hs" mat-sort-header="updateInterval" start="asc" title="How often the store updates">Interval</th>
+          <th class="left" mat-sort-header="lastUpdated" start="desc">Last updated</th>
+          <th><span class="sr-only">Refresh</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (store of rows(); track store.storeName) {
+          <tr>
+            <td class="left pinned">
+              <button type="button" class="stat-expand" [attr.aria-expanded]="expanded().has(store.storeName)" [attr.aria-label]="'Show the details of ' + store.storeName" (click)="toggle(store)">
+                <mat-icon fontSet="mdi" [fontIcon]="expanded().has(store.storeName) ? 'mdi-chevron-down' : 'mdi-chevron-right'"></mat-icon>
+              </button>
+              <span class="stat-name" [title]="store.storeName">{{ store.storeName }}</span>
+            </td>
+            <td class="left hs stat-muted">{{ interval(store) }}</td>
+            @if (store.lastUpdated) { <td class="left stat-muted">{{ store.lastUpdated | date: 'MMM d, y, HH:mm' }}</td> } @else { <td class="left dash">—</td> }
+            <td><button type="button" class="stat-ghost" [disabled]="pending().has(store.storeName)" (click)="onRefresh(store)">Refresh</button></td>
+          </tr>
+          @if (expanded().has(store.storeName)) {
+            <tr class="stat-detail">
+              <td colspan="3">
+                <ul>
+                  <li><span>Interval</span><span>{{ interval(store) }}</span></li>
+                </ul>
+              </td>
+            </tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+  <vw-error-message [message]="errorMessage()"></vw-error-message>
+</mat-card>
